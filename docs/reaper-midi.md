@@ -1,0 +1,106 @@
+# Native REAPER MIDI compatibility
+
+## What the SDK establishes
+
+Cockos publishes the built-in [TranzPort control-surface implementation][sdk].
+It registers as `TRANZPORT` (`Frontier Tranzport` in the configuration dialog)
+and opens standard MIDI input and output devices selected by the user. The
+source uses no TranzPort USB calls or vendor-driver handshake. This makes
+a virtual MIDI bridge viable for the supported features. It does not prove
+that the installed REAPER binary sees the virtual endpoints or behaves
+identically to the published source.
+
+The SDK file declares the LGPL. The bytes below are protocol facts; no SDK
+source code is imported.
+
+### Controller to REAPER
+
+Send MIDI channel 1 Note On (`90`) with velocity `7F` for press and `00`
+for release. The native decoder treats only `7F` as pressed and does not
+handle the separate `80` Note Off status.
+
+| Control | Note (hex) |
+|---|---:|
+| Track Record Arm | `00` |
+| Track Solo | `08` |
+| Track Mute | `10` |
+| Track Left / Right | `30` / `31` |
+| Undo | `4C` |
+| Add / Previous / Next Marker | `52` / `54` / `55` |
+| Loop / In / Out | `56` / `57` / `58` |
+| Rewind / Fast Forward | `5B` / `5C` |
+| Stop / Play / Record (transport) | `5D` / `5E` / `5F` |
+| Shift | `79` |
+
+Jog uses `B0 3C vv`: bits 0–5 are magnitude, and bit 6 marks a negative
+delta. For example, `01` means +1 and `41` means −1; `FF` is not a valid
+MIDI data byte. For larger USB deltas, split into chunks of at most 63 in
+seek/level/pan modes, but account for the fact that the native shifted jog
+changes modes once per message. Test the physical wheel sign in REAPER
+before choosing its direction. For one USB report containing several edges,
+send any Shift edge before dependent presses and before the jog message,
+so REAPER uses the modifier state from that report.
+
+There are no dedicated cases for Punch, Battery, Backlight, or Footswitch
+in the published native MIDI input handler. Do not guess note numbers for
+them. If Punch or a footswitch action is required, consider a separate
+REAPER action/OSC mapping only after testing the native path.
+
+### REAPER to controller
+
+The native surface delivers LED feedback as `90 note vv` (`7F` on, `00` off).
+
+| Note (hex) | USB LED ID |
+|---:|---:|
+| `5F` | `00` Record |
+| `00` | `01` Track Record |
+| `10` | `02` Track Mute |
+| `08` | `03` Track Solo |
+| `73` | `04` Any Solo (can blink) |
+| `56` | `05` Loop |
+
+No Punch LED update appears in the published surface. LCD updates are
+`F0 00 01 40 10 00 pp <text bytes> F7`, where `pp` is a linear character
+offset `0`–`39`. REAPER can write partial spans crossing cell or row
+boundaries. Maintain a 40-character shadow buffer, bounds-check the span,
+and emit only the affected four-character [USB cells][usb]. Allowlist the
+known feedback messages; never forward arbitrary SysEx to USB.
+
+## Verified CoreMIDI behavior
+
+A local loopback test on Apple Silicon macOS exercised virtual endpoints
+created with the protocol-aware CoreMIDI API (available since macOS 11).
+A legacy MIDI packet-list client received `90 5D 00` unchanged from the
+virtual source. In the other direction, its `90 56 7F` arrived at the virtual
+destination as a MIDI 1.0 UMP. A representative LCD SysEx sent by the legacy
+client also arrived as SysEx7 start and end UMPs, with `F0` and `F7`
+represented by framing rather than payload bytes.
+
+These probes used only their own virtual endpoints. They did not open USB,
+launch REAPER, or test the installed REAPER binary.
+
+## CoreMIDI integration plan
+
+1. Publish two virtual endpoints using `kMIDIProtocol_1_0`: **TranzPort to
+   REAPER** is a CoreMIDI [source][source] selected as the REAPER surface
+   input, and **REAPER to TranzPort** is a [destination][dest] selected as
+   its output. No IAC driver or custom REAPER plug-in is needed for this
+   approach. Use these as dedicated control-surface ports, not track inputs.
+2. Send USB-derived events with `MIDIReceivedEventList`. The protocol-aware
+   CoreMIDI API uses UMP event lists with MIDI 1.0 content. Assemble SysEx7
+   across packets/callbacks before parsing; discard malformed, oversized or
+   unrelated messages. Queue feedback from the CoreMIDI callback and do
+   blocking libusb writes outside it.
+3. First check with a scratch REAPER project: choose the two endpoints in
+   **Preferences → Control/OSC/web → Add → Frontier TranzPort**. Publish a
+   harmless Play/Stop pair and capture REAPER's LED/SysEx output without
+   opening the physical receiver. Verify device discovery, transport
+   behavior and partial screen updates before connecting the USB bridge.
+   Then test the physical controls and the supported feedback, including
+   release/resynchronization after a radio dropout. Do not infer full
+   control coverage from transport success.
+
+[sdk]: https://github.com/justinfrankel/reaper-sdk/blob/007f08b5e19c4434da243db85dfd4563b695b80c/reaper-plugins/reaper_csurf/csurf_tranzport.cpp
+[usb]: usb-output.md
+[source]: https://developer.apple.com/documentation/coremidi/midisourcecreatewithprotocol(_:_:_:_:)
+[dest]: https://developer.apple.com/documentation/coremidi/mididestinationcreatewithprotocol(_:_:_:_:_:)

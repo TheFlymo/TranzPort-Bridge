@@ -68,8 +68,14 @@ passed. In the first live test the receiver accepted the first baseline
 LED-off report, but the second timed out. With the input readiness check
 and a one-second write timeout, the receiver provided a ready report but
 the first LED-off transfer timed out (`LIBUSB_ERROR_TIMEOUT`, 0 of 8 bytes).
-The diagnostic stopped before sending an LED-on or LCD write. The visible
-output test is not yet verified.
+The diagnostic stopped before sending an LED-on or LCD write.
+
+In a subsequent live test, the operator confirmed that all seven LEDs
+cycled correctly and the LCD showed both lines of the diagnostic message.
+This verifies visible USB output on the physical handheld. Inactivity or
+sleep may have contributed to the earlier timeouts, but the cause was not
+isolated. Wake the handheld before testing; sleep/wake recovery remains a
+separate milestone.
 
 ## References
 

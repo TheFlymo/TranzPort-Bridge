@@ -94,3 +94,8 @@ The [USB output diagnostic](docs/usb-output.md) previews its packets by
 default. `--run` explicitly enables the documented LED sequence and writes
 the LCD test message. Stop the input monitor first and watch the handheld to
 verify the results.
+
+## REAPER integration research
+
+See the [native REAPER MIDI protocol notes](docs/reaper-midi.md) for the
+verified message formats, control coverage, and CoreMIDI integration plan.
