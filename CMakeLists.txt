@@ -1,0 +1,9 @@
+cmake_minimum_required(VERSION 3.13)
+project(tranzbridge_usb_diag LANGUAGES CXX)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
+
+add_executable(tranzbridge_usb_diag src/tranzbridge_usb_diag.cpp)
+target_compile_features(tranzbridge_usb_diag PRIVATE cxx_std_17)
+target_link_libraries(tranzbridge_usb_diag PRIVATE PkgConfig::LIBUSB)
