@@ -1,3 +1,4 @@
+#include "tranzport_link_input.hpp"
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
 #include "tranzport_ump.hpp"
@@ -41,6 +42,34 @@ bool input_test()
     midi.clear();
     input_to_midi({Kind::online}, held, false, emit);
     return expect(midi.empty(), "online does not invent an input edge");
+}
+
+bool link_test()
+{
+    LinkInput link;
+    const auto decode = [&](unsigned char status, unsigned char hi, unsigned char mid, unsigned char jog) {
+        const unsigned char bytes[] = {0, status, hi, mid, 0, 0, jog, 0};
+        return link.consume(bytes, sizeof bytes);
+    };
+    constexpr std::uint32_t shift = 0x08000000;
+    constexpr std::uint32_t play = 0x00100000;
+    if (!expect(decode(0, 0x08, 0, 0).pressed == shift, "first connected gesture works"))
+        return false;
+    if (!expect(decode(0xff, 0, 0, 0).kind == Kind::offline &&
+                decode(1, 0, 0, 0).kind == Kind::online, "radio notifications preserved"))
+        return false;
+    auto event = decode(0, 0x08, 0, 1);
+    if (!expect(event.held == 0 && event.jog == 0, "held Shift and jog quarantined after reconnect"))
+        return false;
+    event = decode(0, 0x08, 0x10, 0);
+    if (!expect(event.pressed == play && event.held == play, "new press works while old button stays down"))
+        return false;
+    event = decode(0, 0, 0x10, 0);
+    if (!expect(event.released == 0 && event.held == play, "suppressed release emits no phantom edge"))
+        return false;
+    event = decode(0, 0x08, 0x10, 0);
+    return expect(event.pressed == shift && event.held == (shift | play),
+                  "released button is immediately rearmed");
 }
 
 bool output_test()
@@ -105,5 +134,5 @@ bool output_test()
 
 int main()
 {
-    return input_test() && output_test() ? 0 : 1;
+    return input_test() && link_test() && output_test() ? 0 : 1;
 }

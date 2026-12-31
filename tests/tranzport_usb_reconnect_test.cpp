@@ -99,11 +99,12 @@ int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, un
     switch (++mock::reads) {
     case 1:
     case 3:
+    case 4:
         for (int i = 0; i < length; ++i)
             data[i] = 0;
         if (mock::reads == 1)
             data[2] = 0x08; // Shift held when the cable is removed.
-        else
+        else if (mock::reads == 4)
             data[3] = 0x10; // Play held when the process receives SIGTERM.
         *actual = length;
         return LIBUSB_SUCCESS;

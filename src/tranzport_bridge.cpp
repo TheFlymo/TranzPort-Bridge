@@ -1,3 +1,4 @@
+#include "tranzport_link_input.hpp"
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
 #include "tranzport_ump.hpp"
@@ -274,7 +275,7 @@ struct Midi {
 
 int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
 {
-    tranzport::Decoder decoder;
+    tranzport::LinkInput decoder;
     tranzport::UmpFeedback assembler;
     tranzport::Feedback feedback;
     std::uint32_t held = 0;
@@ -288,7 +289,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     const auto disconnected = [&] {
         const bool released = midi.send({tranzport::Kind::offline}, held, reverse, trace);
         online = false;
-        decoder = {};
+        decoder.lost();
         feedback.invalidate();
         next_write = retry_after = next_scan = Clock::now();
         usb.detach();
