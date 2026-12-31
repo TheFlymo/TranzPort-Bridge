@@ -117,9 +117,11 @@ cmake --build build --target tranzport_bridge
 
 The bridge publishes the same port names as the probe using the protocol-aware
 CoreMIDI [source][source] and [destination][dest] APIs. REAPER may need its
-input/output selections reapplied after replacing the probe. No IAC driver
-or custom REAPER plug-in is needed. Wake the handheld and keep REAPER focused
-for the first test.
+input/output selections reapplied after replacing the probe or upgrading from
+an older bridge. The bridge's fixed CoreMIDI IDs are `0x54505A01` for the
+source and `0x54505A02` for the destination. It refuses to overwrite an
+endpoint that already owns either ID. No IAC driver or custom REAPER plug-in
+is needed. Wake the handheld and keep REAPER focused for the first test.
 
 1. Press Play and then Stop on the handheld.
 2. Test a shifted action and jog in both directions. If the jog direction
@@ -137,7 +139,10 @@ feedback, coalesces LCD cells, and tracks link status. The CoreMIDI ports
 stay available while the receiver is absent; the bridge looks for exactly
 one receiver about once per second. It releases held MIDI buttons on
 receiver removal, radio offline, or shutdown and resends known feedback
-after the handheld returns. macOS sleep/wake still needs a hardware test.
+after the handheld returns. When REAPER quits, the bridge keeps its CoreMIDI
+ports, clears the six supported feedback LEDs and LCD, and accepts new
+feedback from the next REAPER session. Native REAPER restart and macOS
+sleep/wake on the production build still need a hardware acceptance run.
 Use Ctrl-C to stop.
 
 The bridge startup test claimed the physical receiver, published both ports,

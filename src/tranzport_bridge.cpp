@@ -17,6 +17,8 @@
 #include <string_view>
 #include <thread>
 
+namespace tranzport { int reaper_pid(); }
+
 namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
@@ -296,8 +298,15 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     auto next_write = Clock::now();
     auto retry_after = Clock::now();
     auto next_scan = Clock::now();
+    auto next_peer_check = Clock::now() + 250ms;
+    int peer = tranzport::reaper_pid();
     bool waiting = false;
     int result = 0;
+
+    if (!peer) {
+        feedback.clear();
+        std::fputs("Waiting for REAPER; MIDI ports are available.\n", stderr);
+    }
 
     const auto disconnected = [&](const char *reason) {
         const bool released = midi.send({tranzport::Kind::offline}, held, reverse, trace);
@@ -320,8 +329,32 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
             break;
         }
         tranzport::Ump message{};
-        for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i)
-            assembler.consume(message, feedback);
+        if (Clock::now() >= next_peer_check) {
+            next_peer_check = Clock::now() + 250ms;
+            const int current = tranzport::reaper_pid();
+            if (current != peer) {
+                if (peer) {
+                    if (!midi.send({tranzport::Kind::offline}, held, reverse, trace)) {
+                        result = 1;
+                        break;
+                    }
+                    assembler = {};
+                    feedback.clear();
+                    if (!current) {
+                        // Discard already queued traffic from the closing peer.
+                        for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i) {}
+                        std::fputs("REAPER closed; clearing feedback and keeping MIDI ports.\n", stderr);
+                    }
+                }
+                decoder.lost();
+                if (current)
+                    std::fputs("REAPER available; accepting fresh input and feedback.\n", stderr);
+                peer = current;
+            }
+        }
+        if (peer)
+            for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i)
+                assembler.consume(message, feedback);
 
         if (!usb.handle && Clock::now() >= next_scan) {
             next_scan = Clock::now() + 1s;
@@ -367,7 +400,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
                 output_retry.reset();
                 std::fputs("Handheld offline; pausing USB output.\n", stderr);
             }
-            if (!midi.send(event, held, reverse, trace)) {
+            if (peer && !midi.send(event, held, reverse, trace)) {
                 result = 1;
                 break;
             }

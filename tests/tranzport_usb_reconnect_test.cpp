@@ -21,11 +21,29 @@ unsigned scans = 0, claims = 0, releases = 0, closes = 0, reads = 0;
 unsigned midi_sources = 0, midi_destinations = 0, disposed_ports = 0;
 bool context_exited = false;
 bool test_timeouts = false;
+bool test_restart = false;
 unsigned writes = 0;
 MIDIReceiveBlock receive = nullptr;
 SInt32 endpoint_ids[4]{};
+int peer_checks = 0, last_peer = 0, published_peer = 0;
+bool blank_lcd = false, cleared_led = false, new_lcd = false, new_led = false;
 std::vector<UInt32> midi;
+
+void emit_feedback(const UInt32 *words, std::size_t count)
+{
+    MIDIEventList events{};
+    MIDIEventListAdd(&events, sizeof events, MIDIEventListInit(&events, kMIDIProtocol_1_0),
+                     0, count, words);
+    receive(&events, nullptr);
+}
 } // namespace mock
+
+int tranzport::reaper_pid()
+{
+    if (!mock::test_restart || ++mock::peer_checks == 1)
+        return mock::last_peer = 101;
+    return mock::last_peer = mock::blank_lcd && mock::cleared_led ? 202 : 0;
+}
 
 int libusb_init(libusb_context **context)
 {
@@ -38,7 +56,7 @@ void libusb_exit(libusb_context *) { mock::context_exited = true; }
 ssize_t libusb_get_device_list(libusb_context *, libusb_device ***devices)
 {
     const auto scan = ++mock::scans;
-    const bool present = mock::test_timeouts || scan == 2 || scan >= 4;
+    const bool present = mock::test_timeouts || mock::test_restart || scan == 2 || scan >= 4;
     *devices = present ? mock::devices : mock::empty;
     return present ? 1 : 0;
 }
@@ -100,6 +118,36 @@ int libusb_release_interface(libusb_device_handle *, int)
 int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, unsigned char *data,
                              int length, int *actual, unsigned)
 {
+    if (mock::test_restart && length == 8) {
+        *actual = length;
+        if (endpoint == 0x81) {
+            if (mock::last_peer && mock::published_peer != mock::last_peer) {
+                const bool first = mock::last_peer == 101;
+                const UInt32 words[] = {
+                    first ? 0x2090567fU : 0x2090107fU,
+                    0x30160001, 0x40100000, 0x30340000U | (first ? 0x4f4cU : 0x4e45U),
+                    first ? 0x44210000U : 0x57210000U,
+                };
+                mock::emit_feedback(words, std::size(words));
+                mock::published_peer = mock::last_peer;
+            }
+            std::this_thread::sleep_for(10ms);
+            std::fill_n(data, length, 0);
+            return LIBUSB_SUCCESS;
+        }
+        if (endpoint == 0x02) {
+            const auto is = [&](tranzport::OutputReport expected) {
+                return std::equal(expected.begin(), expected.end(), data);
+            };
+            mock::blank_lcd |= is({0, 1, 0, ' ', ' ', ' ', ' '});
+            mock::cleared_led |= is({0, 0, 5, 0});
+            mock::new_lcd |= is({0, 1, 0, 'N', 'E', 'W', '!'});
+            mock::new_led |= is({0, 0, 2, 1});
+            if (mock::new_lcd && mock::new_led)
+                std::raise(SIGTERM);
+            return LIBUSB_SUCCESS;
+        }
+    }
     if (mock::test_timeouts && length == 8) {
         *actual = 0;
         if (endpoint == 0x02) {
@@ -114,11 +162,8 @@ int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, un
         }
         if (endpoint == 0x81) {
             if (++mock::reads == 1) {
-                MIDIEventList events{};
                 const UInt32 word = 0x2090567f;
-                MIDIEventListAdd(&events, sizeof events, MIDIEventListInit(&events, kMIDIProtocol_1_0),
-                                 0, 1, &word);
-                mock::receive(&events, nullptr);
+                mock::emit_feedback(&word, 1);
             }
             std::this_thread::sleep_for(10ms);
             std::fill_n(data, length, 0);
@@ -208,19 +253,23 @@ OSStatus MIDIReceivedEventList(MIDIEndpointRef, const MIDIEventList *events)
     return 0;
 }
 
-int main(int argc, char **)
+int main(int argc, char **args)
 {
-    mock::test_timeouts = argc > 1;
+    mock::test_timeouts = argc > 1 && std::string_view(args[1]) == "timeouts";
+    mock::test_restart = argc > 1 && std::string_view(args[1]) == "restart";
     char name[] = "tranzport_bridge";
     char run[] = "--run";
     char *argv[] = {name, run, nullptr};
     const auto status = tranzport_bridge_main(2, argv);
     const std::vector<UInt32> expected = {0x2090797f, 0x20907900, 0x20905e7f, 0x20905e00};
-    const bool transport = mock::test_timeouts
+    const bool transport = mock::test_restart
+        ? mock::scans == 1 && mock::blank_lcd && mock::cleared_led && mock::new_lcd && mock::new_led
+        : mock::test_timeouts
         ? mock::scans == 2 && mock::writes == 5 && mock::midi.empty()
         : mock::scans == 4 && mock::midi == expected;
-    const bool pass = status == 0 && transport && mock::claims == 2 &&
-                      mock::releases == 2 && mock::closes == 2 && mock::context_exited &&
+    const unsigned handles = mock::test_restart ? 1 : 2;
+    const bool pass = status == 0 && transport && mock::claims == handles &&
+                      mock::releases == handles && mock::closes == handles && mock::context_exited &&
                       mock::midi_sources == 1 && mock::midi_destinations == 1 &&
                       mock::endpoint_ids[2] == 0x54505A01 && mock::endpoint_ids[3] == 0x54505A02 &&
                       mock::disposed_ports == 2;
