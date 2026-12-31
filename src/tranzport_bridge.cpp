@@ -3,6 +3,7 @@
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
 #include "tranzport_ump.hpp"
+#include "tranzport_usb_retry.hpp"
 
 #include <CoreMIDI/CoreMIDI.h>
 #include <libusb.h>
@@ -31,6 +32,12 @@ bool usb_ok(int result, const char *operation)
     if (result != LIBUSB_SUCCESS)
         std::fprintf(stderr, "%s: %s (%d)\n", operation, libusb_error_name(result), result);
     return result == LIBUSB_SUCCESS;
+}
+
+bool recoverable_transport_error(int rc)
+{
+    return rc == LIBUSB_ERROR_NO_DEVICE || rc == LIBUSB_ERROR_IO ||
+        rc == LIBUSB_ERROR_PIPE || rc == LIBUSB_ERROR_OVERFLOW;
 }
 
 bool supported(const libusb_config_descriptor &config)
@@ -285,20 +292,23 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     tranzport::Feedback feedback;
     std::uint32_t held = 0;
     bool online = false;
+    tranzport::UsbRetry output_retry;
     auto next_write = Clock::now();
     auto retry_after = Clock::now();
     auto next_scan = Clock::now();
     bool waiting = false;
     int result = 0;
 
-    const auto disconnected = [&] {
+    const auto disconnected = [&](const char *reason) {
         const bool released = midi.send({tranzport::Kind::offline}, held, reverse, trace);
         online = false;
         decoder.lost();
         feedback.invalidate();
-        next_write = retry_after = next_scan = Clock::now();
+        output_retry.reset();
+        next_write = retry_after = Clock::now();
+        next_scan = Clock::now() + 500ms;
         usb.detach();
-        std::fputs("TranzBridge disconnected.\n", stderr);
+        std::fprintf(stderr, "Reopening TranzBridge: %s.\n", reason);
         return released;
     };
 
@@ -333,8 +343,8 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         int received = 0;
         const int read = libusb_interrupt_transfer(usb.handle, usb_in, input,
                                                     sizeof input, &received, 15);
-        if (read == LIBUSB_ERROR_NO_DEVICE) {
-            if (disconnected())
+        if (recoverable_transport_error(read)) {
+            if (disconnected(libusb_error_name(read)))
                 continue;
             result = 1;
             break;
@@ -354,6 +364,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
                 online = false;
                 feedback.invalidate();
                 retry_after = Clock::now();
+                output_retry.reset();
                 std::fputs("Handheld offline; pausing USB output.\n", stderr);
             }
             if (!midi.send(event, held, reverse, trace)) {
@@ -371,22 +382,30 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
             next_write = Clock::now() + 20ms;
             if (rc == LIBUSB_SUCCESS && written == static_cast<int>(output.size())) {
                 feedback.sent(output);
+                output_retry.reset();
                 if (trace) {
                     std::fputs("MIDI feedback -> USB", stderr);
                     for (const auto byte : output)
                         std::fprintf(stderr, " %02X", unsigned(byte));
                     std::fputc('\n', stderr);
                 }
-            } else if (rc == LIBUSB_ERROR_NO_DEVICE) {
-                if (disconnected())
+            } else if (recoverable_transport_error(rc)) {
+                if (disconnected(libusb_error_name(rc)))
                     continue;
                 result = 1;
                 break;
             } else if (rc == LIBUSB_ERROR_TIMEOUT || rc == LIBUSB_SUCCESS) {
-                std::fprintf(stderr, "USB feedback incomplete (%s; %d of %zu bytes); "
-                             "retrying while the handheld is online.\n",
-                             libusb_error_name(rc), written, output.size());
-                retry_after = Clock::now() + 1s;
+                const auto delay = output_retry.failure();
+                if (output_retry.should_reopen()) {
+                    if (disconnected("repeated incomplete feedback transfers"))
+                        continue;
+                    result = 1;
+                    break;
+                }
+                if (delay == 100ms)
+                    std::fprintf(stderr, "USB feedback incomplete (%s; %d of %zu bytes); retrying.\n",
+                                 libusb_error_name(rc), written, output.size());
+                retry_after = Clock::now() + delay;
             } else if (rc != LIBUSB_ERROR_INTERRUPTED) {
                 usb_ok(rc, "Write TranzBridge 0x02");
                 result = 1;

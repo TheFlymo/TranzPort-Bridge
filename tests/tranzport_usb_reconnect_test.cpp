@@ -3,6 +3,8 @@
 #include "../src/tranzport_bridge.cpp"
 #undef main
 
+#include <Block.h>
+#include <algorithm>
 #include <vector>
 
 struct libusb_context {};
@@ -18,6 +20,9 @@ libusb_device *empty[] = {nullptr};
 unsigned scans = 0, claims = 0, releases = 0, closes = 0, reads = 0;
 unsigned midi_sources = 0, midi_destinations = 0, disposed_ports = 0;
 bool context_exited = false;
+bool test_timeouts = false;
+unsigned writes = 0;
+MIDIReceiveBlock receive = nullptr;
 SInt32 endpoint_ids[4]{};
 std::vector<UInt32> midi;
 } // namespace mock
@@ -32,7 +37,8 @@ void libusb_exit(libusb_context *) { mock::context_exited = true; }
 
 ssize_t libusb_get_device_list(libusb_context *, libusb_device ***devices)
 {
-    const bool present = ++mock::scans == 2 || mock::scans >= 4;
+    const auto scan = ++mock::scans;
+    const bool present = mock::test_timeouts || scan == 2 || scan >= 4;
     *devices = present ? mock::devices : mock::empty;
     return present ? 1 : 0;
 }
@@ -94,6 +100,32 @@ int libusb_release_interface(libusb_device_handle *, int)
 int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, unsigned char *data,
                              int length, int *actual, unsigned)
 {
+    if (mock::test_timeouts && length == 8) {
+        *actual = 0;
+        if (endpoint == 0x02) {
+            const tranzport::OutputReport expected{0, 0, 5, 1};
+            if (!std::equal(expected.begin(), expected.end(), data))
+                return LIBUSB_ERROR_INVALID_PARAM;
+            if (++mock::writes <= 4)
+                return LIBUSB_ERROR_TIMEOUT;
+            *actual = length;
+            std::raise(SIGTERM);
+            return LIBUSB_SUCCESS;
+        }
+        if (endpoint == 0x81) {
+            if (++mock::reads == 1) {
+                MIDIEventList events{};
+                const UInt32 word = 0x2090567f;
+                MIDIEventListAdd(&events, sizeof events, MIDIEventListInit(&events, kMIDIProtocol_1_0),
+                                 0, 1, &word);
+                mock::receive(&events, nullptr);
+            }
+            std::this_thread::sleep_for(10ms);
+            std::fill_n(data, length, 0);
+            *actual = length;
+            return LIBUSB_SUCCESS;
+        }
+    }
     if (endpoint != 0x81 || length != 8)
         return LIBUSB_ERROR_INVALID_PARAM;
     *actual = 0;
@@ -125,7 +157,13 @@ OSStatus MIDIClientCreate(CFStringRef, MIDINotifyProc, void *, MIDIClientRef *cl
     return 0;
 }
 OSStatus MIDIClientDispose(MIDIClientRef) { return 0; }
-OSStatus MIDIEndpointDispose(MIDIEndpointRef) { ++mock::disposed_ports; return 0; }
+OSStatus MIDIEndpointDispose(MIDIEndpointRef endpoint)
+{
+    if (endpoint == 3 && mock::receive)
+        Block_release(mock::receive);
+    ++mock::disposed_ports;
+    return 0;
+}
 OSStatus MIDIObjectFindByUniqueID(MIDIUniqueID id, MIDIObjectRef *object, MIDIObjectType *type)
 {
     for (unsigned i = 2; i <= 3; ++i) {
@@ -154,10 +192,11 @@ OSStatus MIDISourceCreateWithProtocol(MIDIClientRef, CFStringRef, MIDIProtocolID
     return 0;
 }
 OSStatus MIDIDestinationCreateWithProtocol(MIDIClientRef, CFStringRef, MIDIProtocolID,
-                                          MIDIEndpointRef *dest, MIDIReceiveBlock)
+                                          MIDIEndpointRef *dest, MIDIReceiveBlock callback)
 {
     ++mock::midi_destinations;
     *dest = 3;
+    mock::receive = Block_copy(callback);
     return 0;
 }
 OSStatus MIDIReceivedEventList(MIDIEndpointRef, const MIDIEventList *events)
@@ -169,18 +208,22 @@ OSStatus MIDIReceivedEventList(MIDIEndpointRef, const MIDIEventList *events)
     return 0;
 }
 
-int main()
+int main(int argc, char **)
 {
+    mock::test_timeouts = argc > 1;
     char name[] = "tranzport_bridge";
     char run[] = "--run";
     char *argv[] = {name, run, nullptr};
     const auto status = tranzport_bridge_main(2, argv);
     const std::vector<UInt32> expected = {0x2090797f, 0x20907900, 0x20905e7f, 0x20905e00};
-    const bool pass = status == 0 && mock::scans == 4 && mock::claims == 2 &&
+    const bool transport = mock::test_timeouts
+        ? mock::scans == 2 && mock::writes == 5 && mock::midi.empty()
+        : mock::scans == 4 && mock::midi == expected;
+    const bool pass = status == 0 && transport && mock::claims == 2 &&
                       mock::releases == 2 && mock::closes == 2 && mock::context_exited &&
                       mock::midi_sources == 1 && mock::midi_destinations == 1 &&
                       mock::endpoint_ids[2] == 0x54505A01 && mock::endpoint_ids[3] == 0x54505A02 &&
-                      mock::disposed_ports == 2 && mock::midi == expected;
+                      mock::disposed_ports == 2;
     if (!pass)
         std::fprintf(stderr, "Reconnect/shutdown mismatch: status=%d scans=%u claims=%u "
                      "releases=%u closes=%u MIDI messages=%zu\n",
