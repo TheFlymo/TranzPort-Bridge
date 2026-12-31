@@ -8,6 +8,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <libusb.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -375,14 +376,25 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
                 std::fputs("Waiting for a TranzBridge receiver.\n", stderr);
                 waiting = true;
             }
-            std::this_thread::sleep_for(40ms);
+            std::this_thread::sleep_for(80ms);
             continue;
         }
 
+        // An interrupt read still completes immediately for a hardware event.
+        // When idle, avoid waking up every USB poll interval just to re-submit it.
+        constexpr auto idle_wait = 80ms;
+        tranzport::OutputReport output{};
+        auto wait = idle_wait;
+        if (online && feedback.next(output)) {
+            const auto until_write = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::max(next_write, retry_after) - Clock::now());
+            wait = std::clamp(until_write, 5ms, idle_wait);
+        }
         unsigned char input[tranzport::report_size];
         int received = 0;
         const int read = libusb_interrupt_transfer(usb.handle, usb_in, input,
-                                                    sizeof input, &received, 15);
+                                                    sizeof input, &received,
+                                                    static_cast<unsigned>(wait.count()));
         if (stopped)
             break;
         if (recoverable_transport_error(read)) {
@@ -415,7 +427,6 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
             }
         }
 
-        tranzport::OutputReport output{};
         const auto now = Clock::now();
         if (!stopped && online && now >= next_write && now >= retry_after && feedback.next(output)) {
             int written = 0;

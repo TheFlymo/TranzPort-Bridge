@@ -27,6 +27,8 @@ MIDIReceiveBlock receive = nullptr;
 SInt32 endpoint_ids[4]{};
 int peer_checks = 0, last_peer = 0, published_peer = 0;
 bool blank_lcd = false, cleared_led = false, new_lcd = false, new_led = false;
+bool idle_read = false, active_read = false;
+unsigned last_read_claim = 0;
 std::vector<UInt32> midi;
 
 void emit_feedback(const UInt32 *words, std::size_t count)
@@ -116,7 +118,7 @@ int libusb_release_interface(libusb_device_handle *, int)
 }
 
 int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, unsigned char *data,
-                             int length, int *actual, unsigned)
+                             int length, int *actual, unsigned timeout)
 {
     if (mock::test_restart && length == 8) {
         *actual = length;
@@ -161,11 +163,16 @@ int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, un
             return LIBUSB_SUCCESS;
         }
         if (endpoint == 0x81) {
+            mock::idle_read |= timeout == 80;
+            mock::active_read |= timeout <= 15;
             if (++mock::reads == 1) {
                 const UInt32 word = 0x2090567f;
                 mock::emit_feedback(&word, 1);
             }
             std::this_thread::sleep_for(10ms);
+            if (mock::last_read_claim == mock::claims)
+                return LIBUSB_ERROR_TIMEOUT;
+            mock::last_read_claim = mock::claims;
             std::fill_n(data, length, 0);
             *actual = length;
             return LIBUSB_SUCCESS;
@@ -268,7 +275,8 @@ int main(int argc, char **args)
     const bool transport = mock::test_restart
         ? mock::scans == 1 && mock::blank_lcd && mock::cleared_led && mock::new_lcd && mock::new_led
         : mock::test_timeouts
-        ? mock::scans == 2 && mock::writes == 5 && mock::midi.empty()
+        ? mock::scans == 2 && mock::writes == 5 && mock::midi.empty() &&
+            mock::idle_read && mock::active_read
         : mock::scans == 4 && mock::midi == expected;
     const unsigned handles = mock::test_restart ? 1 : 2;
     const bool pass = status == 0 && transport && mock::claims == handles &&
