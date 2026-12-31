@@ -52,3 +52,6 @@ On the physical receiver, a smoke test captured six 8-byte reports, including:
 
 These bytes have not been attributed to specific buttons or wheel movements.
 A separate run received no reports and exited cleanly on Ctrl-C.
+
+See the [USB input mappings](docs/usb-input.md) for the button masks identified
+in a later capture and the remaining reference-only mappings.
