@@ -1,8 +1,10 @@
 # TranzPort USB input: button mappings
 
-The physical capture in `capture.txt` has 11 distinct button masks, each
-followed by a zero button mask on release. Names come from the existing
-implementations; the capture itself does not label the physical actions.
+The initial physical capture had 11 distinct button masks, each followed by
+a zero button mask on release. The expanded capture in `capture.txt` was
+replayed through the decoded monitor (see [validation](#decoder-validation)).
+Names come from the existing implementations; the raw capture does not
+label the physical actions.
 
 ## Input report layout
 
@@ -24,7 +26,7 @@ changed bits can be handled. A zero mask means no buttons are down, not
 necessarily that the report is empty. Do not treat an online/offline notification
 as an ordinary zero-mask release.
 
-## Observed in the capture
+## Observed in the initial capture
 
 | Button | Mask | Press (ms) | Release (ms) |
 |---|---:|---:|---:|
@@ -44,10 +46,11 @@ The capture also contains online notifications (`01` at offset 1) and three
 jog reports (`FF`, `FF`, `01` at offset 6, or `-1`, `-1`, `+1`). No rotation
 direction was labeled, so clockwise versus counterclockwise remains unverified.
 
-## Reference-only mappings
+## Additional mappings
 
-These masks are in the reference implementations but were not seen in this
-capture. Footswitch appears in Ardour's native implementation only.
+These masks were not seen in the initial capture. All except Footswitch were
+later seen in the expanded capture. Footswitch appears in Ardour's native
+implementation only.
 
 | Control | Mask |
 |---|---:|
@@ -62,6 +65,21 @@ capture. Footswitch appears in Ardour's native implementation only.
 | Fast Forward | `0x10000000` |
 | Shift | `0x08000000` |
 | Footswitch | `0x00001000` |
+
+## Decoder validation
+
+- Replaying the expanded hardware capture produced at least one press and
+  release for all 21 documented non-footswitch masks. No footswitch report
+  was present. It also contained 13 jog deltas of `+1` and 12 of `-1`.
+- The live monitor on the connected receiver decoded a Stop press and release
+  and separate offline and online notifications. It sent no output commands.
+- Automated tests passed for simultaneous buttons, a button released while
+  another is pressed, jog while buttons are held, and status changes. No
+  simultaneous button reports were present in the hardware capture.
+
+Before USB output work, confirm the labels on the physical controls, capture
+a held-button combination, label the clockwise/counterclockwise jog signs,
+and test the footswitch if attached.
 
 ## References
 

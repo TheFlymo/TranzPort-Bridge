@@ -53,5 +53,37 @@ On the physical receiver, a smoke test captured six 8-byte reports, including:
 These bytes have not been attributed to specific buttons or wheel movements.
 A separate run received no reports and exited cleanly on Ctrl-C.
 
-See the [USB input mappings](docs/usb-input.md) for the button masks identified
-in a later capture and the remaining reference-only mappings.
+See the [USB input mappings](docs/usb-input.md) for the button masks and the
+hardware validation results.
+
+## Validate decoded input
+
+Build as above, then run the live decoder with all buttons initially released:
+
+```sh
+./build/tranzbridge_usb_monitor --decoded | tee decoded.txt
+```
+
+1. Press and release each button individually. Compare the printed `PRESS`
+   and `RELEASE` names with the physical labels and the
+   [mapping table](docs/usb-input.md). Check transport Record and Track Record
+   Arm separately. Record anything that emits no report; test the footswitch
+   only if one is attached.
+2. Hold Shift, press Play, and turn the jog wheel before releasing either
+   button. Look for `HELD Shift + Play` while both are down and a `JOG` delta
+   without an extra press. Release Play first, then Shift: `HELD` should go
+   back to `Shift`, then `(none)`.
+3. Turn the wheel one detent clockwise, pause, then one detent
+   counterclockwise. Record the sign for each physical direction; the monitor
+   prints the raw signed delta rather than assuming a direction.
+
+Press Ctrl-C to stop. To decode an existing raw capture without opening USB:
+
+```sh
+./build/tranzbridge_usb_monitor --replay capture.txt
+```
+
+The decoder displays status notifications separately from button edges,
+preserves timestamps, and shows unknown button bits in hex. Neither live mode
+sends TranzPort output commands. Complete the labeled hardware checks before
+moving on to USB output.
