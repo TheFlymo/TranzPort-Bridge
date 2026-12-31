@@ -98,4 +98,5 @@ verify the results.
 ## REAPER integration research
 
 See the [native REAPER MIDI protocol notes](docs/reaper-midi.md) for the
-verified message formats, control coverage, and CoreMIDI integration plan.
+verified message formats, control coverage, and instructions for running the
+physical USB-to-CoreMIDI bridge.

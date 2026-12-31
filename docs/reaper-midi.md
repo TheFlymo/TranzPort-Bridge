@@ -76,8 +76,12 @@ destination as a MIDI 1.0 UMP. A representative LCD SysEx sent by the legacy
 client also arrived as SysEx7 start and end UMPs, with `F0` and `F7`
 represented by framing rather than payload bytes.
 
-These probes used only their own virtual endpoints. They did not open USB,
-launch REAPER, or test the installed REAPER binary.
+The local probes used only their own virtual endpoints. A subsequent
+operator test with the installed REAPER confirmed the native surface in both
+directions: the probe's Play command started playback with REAPER focused,
+and timeline changes produced MIDI feedback. The probe log contained both
+SysEx7 LCD traffic and channel-1 feedback for the six documented LEDs.
+Behavior with REAPER in the background was not established.
 
 ## Test the native surface in REAPER
 
@@ -99,26 +103,47 @@ up the surface:
    Repeat update on group 0 appears as `2090567F` (on) or `20905600` (off).
    LCD SysEx7 spans appear as UMPs of message type `3` (first hex digit).
 
-## CoreMIDI integration plan
+## Use the physical USB bridge
 
-1. Publish two virtual endpoints using `kMIDIProtocol_1_0`: **TranzPort to
-   REAPER** is a CoreMIDI [source][source] selected as the REAPER surface
-   input, and **REAPER to TranzPort** is a [destination][dest] selected as
-   its output. No IAC driver or custom REAPER plug-in is needed for this
-   approach. Use these as dedicated control-surface ports, not track inputs.
-2. Send USB-derived events with `MIDIReceivedEventList`. The protocol-aware
-   CoreMIDI API uses UMP event lists with MIDI 1.0 content. Assemble SysEx7
-   across packets/callbacks before parsing; discard malformed, oversized or
-   unrelated messages. Queue feedback from the CoreMIDI callback and do
-   blocking libusb writes outside it.
-3. First check with a scratch REAPER project: choose the two endpoints in
-   **Preferences → Control/OSC/web → Add → Frontier TranzPort**. Publish a
-   harmless Play/Stop pair and capture REAPER's LED/SysEx output without
-   opening the physical receiver. Verify device discovery, transport
-   behavior and partial screen updates before connecting the USB bridge.
-   Then test the physical controls and the supported feedback, including
-   release/resynchronization after a radio dropout. Do not infer full
-   control coverage from transport success.
+Stop `tranzport_midi_probe`, `tranzbridge_usb_monitor`, and any USB diagnostic
+before running the bridge. The bridge needs exclusive access to the receiver
+and refuses to publish duplicate MIDI port names.
+
+```sh
+cmake -S . -B build
+cmake --build build --target tranzport_bridge
+./build/tranzport_bridge --run
+```
+
+The bridge publishes the same port names as the probe using the protocol-aware
+CoreMIDI [source][source] and [destination][dest] APIs. REAPER may need its
+input/output selections reapplied after replacing the probe. No IAC driver
+or custom REAPER plug-in is needed. Wake the handheld and keep REAPER focused
+for the first test.
+
+1. Press Play and then Stop on the handheld.
+2. Test a shifted action and jog in both directions. If the jog direction
+   is backwards, restart with `--run --reverse-jog`.
+3. Move the edit cursor or playhead and check for LCD updates. Toggle Repeat
+   and observe the Loop LED. Test track mute, solo and record-arm feedback
+   in the scratch project.
+
+Add `--trace` to see translated MIDI messages and successful USB output
+reports in the terminal.
+
+The bridge queues incoming MIDI feedback and handles USB writes outside
+the CoreMIDI callback. It accepts only the documented native LED and LCD
+feedback, coalesces LCD cells, and tracks link status. It releases held MIDI
+buttons on radio offline or shutdown and resends known feedback after an
+offline/online transition. USB hotplug, macOS sleep/wake recovery, and
+power-cycle state are separate milestones; restart the bridge if the receiver
+is unplugged. Use Ctrl-C to stop.
+
+The bridge startup test claimed the physical receiver, published both ports,
+and received handheld online/offline reports. Recorded REAPER traffic also
+replayed through the translator into valid LED and LCD reports without
+opening USB. Live transport, LED, and LCD behavior with this combined bridge
+still needs operator confirmation.
 
 [sdk]: https://github.com/justinfrankel/reaper-sdk/blob/007f08b5e19c4434da243db85dfd4563b695b80c/reaper-plugins/reaper_csurf/csurf_tranzport.cpp
 [usb]: usb-output.md
