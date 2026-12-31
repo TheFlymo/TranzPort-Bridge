@@ -190,7 +190,10 @@ int libusb_interrupt_transfer(libusb_device_handle *, unsigned char endpoint, un
         return LIBUSB_ERROR_NO_DEVICE;
     default:
         std::raise(SIGTERM);
-        return LIBUSB_ERROR_INTERRUPTED;
+        std::fill_n(data, length, 0);
+        data[3] = 0x01; // A late Stop press must not be published during shutdown.
+        *actual = length;
+        return LIBUSB_SUCCESS;
     }
 }
 

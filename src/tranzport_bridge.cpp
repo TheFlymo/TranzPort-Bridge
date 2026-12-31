@@ -269,7 +269,8 @@ struct Midi {
     {
         MIDIEventList list{};
         auto *packet = MIDIEventListInit(&list, kMIDIProtocol_1_0);
-        tranzport::input_to_midi(event, held, reverse_jog, [&](tranzport::ShortMidi msg) {
+        auto updated = held;
+        tranzport::input_to_midi(event, updated, reverse_jog, [&](tranzport::ShortMidi msg) {
             const UInt32 word = 0x20000000U | (static_cast<UInt32>(msg.status) << 16) |
                 (static_cast<UInt32>(msg.data1) << 8) | msg.data2;
             if (packet)
@@ -282,8 +283,14 @@ struct Midi {
             std::fputs("Could not build MIDI event list.\n", stderr);
             return false;
         }
-        return !list.numPackets ||
-            midi_ok(MIDIReceivedEventList(source, &list), "Publish TranzPort MIDI input");
+        if (list.numPackets &&
+            !midi_ok(MIDIReceivedEventList(source, &list), "Publish TranzPort MIDI input")) {
+            // Preserve releases for the shutdown path even if the send failed.
+            held |= updated;
+            return false;
+        }
+        held = updated;
+        return true;
     }
 };
 
@@ -376,6 +383,8 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         int received = 0;
         const int read = libusb_interrupt_transfer(usb.handle, usb_in, input,
                                                     sizeof input, &received, 15);
+        if (stopped)
+            break;
         if (recoverable_transport_error(read)) {
             if (disconnected(libusb_error_name(read)))
                 continue;
