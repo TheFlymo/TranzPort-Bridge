@@ -87,3 +87,10 @@ The decoder displays status notifications separately from button edges,
 preserves timestamps, and shows unknown button bits in hex. Neither live mode
 sends TranzPort output commands. Complete the labeled hardware checks before
 moving on to USB output.
+
+## Test LEDs and LCD
+
+The [USB output diagnostic](docs/usb-output.md) previews its packets by
+default. `--run` explicitly enables the documented LED sequence and writes
+the LCD test message. Stop the input monitor first and watch the handheld to
+verify the results.

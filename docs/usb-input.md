@@ -77,9 +77,9 @@ implementation only.
   another is pressed, jog while buttons are held, and status changes. No
   simultaneous button reports were present in the hardware capture.
 
-Before USB output work, confirm the labels on the physical controls, capture
-a held-button combination, label the clockwise/counterclockwise jog signs,
-and test the footswitch if attached.
+The operator subsequently confirmed all physical buttons. The saved capture
+still does not establish the clockwise/counterclockwise jog signs or show a
+held-button combination. Test the footswitch separately if one is attached.
 
 ## References
 
