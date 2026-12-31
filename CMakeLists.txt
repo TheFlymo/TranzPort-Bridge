@@ -28,6 +28,13 @@ if(APPLE)
     set_target_properties(tranzport_bridge PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
     target_compile_options(tranzport_bridge PRIVATE -fblocks)
     target_link_libraries(tranzport_bridge PRIVATE PkgConfig::LIBUSB "-framework CoreMIDI" "-framework CoreFoundation" "-framework AppKit")
+
+    add_executable(tranzport_menu app/TranzPortMenu.mm app/BridgeSupervisor.mm)
+    set_target_properties(tranzport_menu PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
+                          OUTPUT_NAME "TranzPort Bridge")
+    target_compile_options(tranzport_menu PRIVATE -fobjc-arc -fblocks)
+    target_include_directories(tranzport_menu PRIVATE src)
+    target_link_libraries(tranzport_menu PRIVATE "-framework AppKit" "-framework ServiceManagement")
 endif()
 
 include(CTest)
@@ -48,6 +55,17 @@ if(BUILD_TESTING)
     add_test(NAME tranzport_midi_bridge COMMAND tranzport_midi_bridge_test)
 
     if(APPLE)
+        add_executable(tranzport_supervisor_fixture tests/tranzport_supervisor_fixture.cpp)
+        target_compile_features(tranzport_supervisor_fixture PRIVATE cxx_std_17)
+        add_executable(tranzport_supervisor_test tests/tranzport_supervisor_test.mm app/BridgeSupervisor.mm)
+        set_target_properties(tranzport_supervisor_test PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+        target_compile_options(tranzport_supervisor_test PRIVATE -fobjc-arc -fblocks)
+        target_include_directories(tranzport_supervisor_test PRIVATE app)
+        target_link_libraries(tranzport_supervisor_test PRIVATE "-framework Foundation")
+        add_test(NAME tranzport_app_supervisor COMMAND tranzport_supervisor_test
+                 $<TARGET_FILE:tranzport_supervisor_fixture> "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(tranzport_app_supervisor PROPERTIES TIMEOUT 12)
+
         add_executable(tranzport_usb_reconnect_test tests/tranzport_usb_reconnect_test.cpp)
         target_compile_features(tranzport_usb_reconnect_test PRIVATE cxx_std_17)
         target_compile_options(tranzport_usb_reconnect_test PRIVATE -fblocks)

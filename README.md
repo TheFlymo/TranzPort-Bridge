@@ -103,3 +103,6 @@ physical USB-to-CoreMIDI bridge.
 
 Use the [manual reliability acceptance checklist](docs/reliability-acceptance.md)
 for USB reconnection, sleep/wake, REAPER restart, idle CPU, and shutdown tests.
+
+For the Apple Silicon menu-bar app, see the
+[macOS packaging instructions and acceptance checklist](docs/macos-app.md).
