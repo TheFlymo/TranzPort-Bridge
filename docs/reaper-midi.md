@@ -142,7 +142,9 @@ receiver removal, radio offline, or shutdown and resends known feedback
 after the handheld returns. When REAPER quits, the bridge keeps its CoreMIDI
 ports, clears the six supported feedback LEDs and LCD, and accepts new
 feedback from the next REAPER session. Native REAPER restart and macOS
-sleep/wake on the production build still need a hardware acceptance run.
+sleep/wake passed manual hardware acceptance. After handheld sleep, the LCD
+can remain partially refreshed until a display-related control is used on
+the handheld. See the [release candidate acceptance notes](reliability-acceptance.md#release-candidate-acceptance).
 Use Ctrl-C to stop.
 
 The bridge startup test claimed the physical receiver, published both ports,

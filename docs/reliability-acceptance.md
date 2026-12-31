@@ -49,5 +49,14 @@ does not replace watching the physical LEDs/LCD or using the installed REAPER.
 - A brief idle sample while waiting for the handheld measured 0.3% CPU on
   this Mac. This is a spot check, not the full online/offline idle test above.
 
-The manual USB replug, handheld sleep/wake, native REAPER restart, and Mac
-sleep/wake tests remain to be run against the reliability build.
+## Release candidate acceptance
+
+The operator confirmed that the manual reliability checklist passed on the
+physical TranzPort with native REAPER integration, including USB receiver
+reconnection, REAPER restart, Mac sleep/wake, and handheld sleep/wake. This
+validated build is tagged `v0.1.0-rc.1`.
+
+**Known limitation:** After the handheld wakes from sleep, the LCD may not
+refresh completely until a display-related control is used on the handheld.
+Using that control restores the display. This limitation is accepted for
+the release candidate; no fix was made.
