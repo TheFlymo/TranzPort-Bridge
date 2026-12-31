@@ -16,6 +16,13 @@ add_executable(tranzbridge_usb_output src/tranzbridge_usb_output.cpp)
 target_compile_features(tranzbridge_usb_output PRIVATE cxx_std_17)
 target_link_libraries(tranzbridge_usb_output PRIVATE PkgConfig::LIBUSB)
 
+if(APPLE)
+    add_executable(tranzport_midi_probe src/tranzport_midi_probe.cpp)
+    target_compile_features(tranzport_midi_probe PRIVATE cxx_std_17)
+    target_compile_options(tranzport_midi_probe PRIVATE -fblocks)
+    target_link_libraries(tranzport_midi_probe PRIVATE "-framework CoreMIDI" "-framework CoreFoundation")
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(tranzport_input_test tests/tranzport_input_test.cpp)

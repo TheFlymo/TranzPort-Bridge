@@ -79,6 +79,26 @@ represented by framing rather than payload bytes.
 These probes used only their own virtual endpoints. They did not open USB,
 launch REAPER, or test the installed REAPER binary.
 
+## Test the native surface in REAPER
+
+Build with CMake and run `./build/tranzport_midi_probe` on macOS 11 or later.
+The probe prints its PID and the exact commands to send Play, send Stop, or
+quit. It uses CoreMIDI only, with no USB access. Keep it running while setting
+up the surface:
+
+1. In a scratch project, open **REAPER → Settings/Preferences →
+   Control/OSC/web**. Click **Add** and select **Frontier Tranzport**.
+2. Set **MIDI input** to **TranzPort to REAPER** and **MIDI output** to
+   **REAPER to TranzPort**. Click **OK**, then **Apply**. Leave these two
+   ports disabled as ordinary devices under **MIDI Devices** so only the
+   control surface uses them. If the names are missing, reopen Preferences
+   or relaunch REAPER while the probe is running.
+3. Run the probe's printed Play and Stop commands and watch REAPER's
+   transport. To exercise feedback, toggle Repeat and move the edit cursor
+   or select another track. The probe logs the received UMP words. A
+   Repeat update on group 0 appears as `2090567F` (on) or `20905600` (off).
+   LCD SysEx7 spans appear as UMPs of message type `3` (first hex digit).
+
 ## CoreMIDI integration plan
 
 1. Publish two virtual endpoints using `kMIDIProtocol_1_0`: **TranzPort to
