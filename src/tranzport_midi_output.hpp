@@ -8,6 +8,15 @@ namespace tranzport {
 
 class Feedback {
 public:
+    void clear()
+    {
+        for (std::size_t id = 0; id < lamps_.size(); ++id)
+            lamps_[id].want({0, 0, static_cast<unsigned char>(id), 0, 0, 0, 0, 0});
+        screen_.fill(' ');
+        for (std::size_t cell = 0; cell < cells_.size(); ++cell)
+            cells_[cell].want({0, 1, static_cast<unsigned char>(cell), ' ', ' ', ' ', ' ', 0});
+    }
+
     void note(unsigned note, unsigned velocity)
     {
         if (velocity != 0 && velocity != 0x7f)

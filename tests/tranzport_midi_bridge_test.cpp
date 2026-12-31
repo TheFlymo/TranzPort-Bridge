@@ -125,10 +125,19 @@ bool output_test()
     if (!expect(!feedback.next(packet), "ignore incomplete or malformed SysEx framing"))
         return false;
     feedback.invalidate();
-    return expect(next({0, 0, 5, 1}) &&
+    if (!expect(next({0, 0, 5, 1}) &&
                       next({0, 1, 4, ' ', ' ', ' ', 'A'}) &&
                       next({0, 1, 5, 'B', 'X', ' ', ' '}) && !feedback.next(packet),
-                  "replay known feedback only after reconnect");
+                  "replay known feedback only after reconnect"))
+        return false;
+    feedback.clear();
+    for (unsigned char id = 0; id < 6; ++id)
+        if (!expect(next({0, 0, id, 0}), "clear all supported LEDs on peer shutdown"))
+            return false;
+    for (unsigned char cell = 0; cell < 10; ++cell)
+        if (!expect(next({0, 1, cell, ' ', ' ', ' ', ' '}), "blank every LCD cell on peer shutdown"))
+            return false;
+    return expect(!feedback.next(packet), "no stale output pending after clear");
 }
 } // namespace
 
