@@ -100,3 +100,6 @@ verify the results.
 See the [native REAPER MIDI protocol notes](docs/reaper-midi.md) for the
 verified message formats, control coverage, and instructions for running the
 physical USB-to-CoreMIDI bridge.
+
+Use the [manual reliability acceptance checklist](docs/reliability-acceptance.md)
+for USB reconnection, sleep/wake, REAPER restart, idle CPU, and shutdown tests.
