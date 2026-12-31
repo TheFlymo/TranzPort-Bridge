@@ -12,6 +12,7 @@
 #include <csignal>
 #include <cstdio>
 #include <string_view>
+#include <thread>
 
 namespace {
 using namespace std::chrono_literals;
@@ -63,12 +64,23 @@ struct Usb {
 
     ~Usb()
     {
-        if (claimed)
-            usb_ok(libusb_release_interface(handle, usb_interface), "Release TranzBridge");
-        if (handle)
-            libusb_close(handle);
+        detach();
         if (context)
             libusb_exit(context);
+    }
+
+    void detach()
+    {
+        if (claimed) {
+            const int rc = libusb_release_interface(handle, usb_interface);
+            if (rc != LIBUSB_ERROR_NO_DEVICE)
+                usb_ok(rc, "Release TranzBridge");
+            claimed = false;
+        }
+        if (handle) {
+            libusb_close(handle);
+            handle = nullptr;
+        }
     }
 
     bool open_receiver(libusb_device *device)
@@ -85,13 +97,18 @@ struct Usb {
         if (!usb_ok(libusb_open(device, &handle), "Open TranzBridge"))
             return false;
         claimed = usb_ok(libusb_claim_interface(handle, usb_interface), "Claim interface 0");
+        if (!claimed)
+            detach();
         return claimed;
     }
 
     bool start()
     {
-        if (!usb_ok(libusb_init(&context), "libusb_init"))
-            return false;
+        return usb_ok(libusb_init(&context), "libusb_init");
+    }
+
+    bool attach()
+    {
         libusb_device **devices = nullptr;
         const auto count = libusb_get_device_list(context, &devices);
         if (count < 0)
@@ -106,8 +123,8 @@ struct Usb {
                 ++matches;
             }
         }
-        if (matches != 1)
-            std::fprintf(stderr, "Expected one TranzBridge 165b:8101; found %u.\n", matches);
+        if (matches > 1)
+            std::fprintf(stderr, "Connect only one TranzBridge 165b:8101; found %u.\n", matches);
         const bool ready = matches == 1 && open_receiver(receiver);
         libusb_free_device_list(devices, 1);
         return ready;
@@ -264,7 +281,20 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     bool online = false;
     auto next_write = Clock::now();
     auto retry_after = Clock::now();
+    auto next_scan = Clock::now();
+    bool waiting = false;
     int result = 0;
+
+    const auto disconnected = [&] {
+        const bool released = midi.send({tranzport::Kind::offline}, held, reverse, trace);
+        online = false;
+        decoder = {};
+        feedback.invalidate();
+        next_write = retry_after = next_scan = Clock::now();
+        usb.detach();
+        std::fputs("TranzBridge disconnected.\n", stderr);
+        return released;
+    };
 
     while (!stopped) {
         if (inbox.overflow.load()) {
@@ -277,10 +307,32 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i)
             assembler.consume(message, feedback);
 
+        if (!usb.handle && Clock::now() >= next_scan) {
+            next_scan = Clock::now() + 1s;
+            if (usb.attach()) {
+                std::fputs("TranzBridge connected; waiting for the handheld.\n", stderr);
+                waiting = false;
+            }
+        }
+        if (!usb.handle) {
+            if (!waiting) {
+                std::fputs("Waiting for a TranzBridge receiver.\n", stderr);
+                waiting = true;
+            }
+            std::this_thread::sleep_for(40ms);
+            continue;
+        }
+
         unsigned char input[tranzport::report_size];
         int received = 0;
         const int read = libusb_interrupt_transfer(usb.handle, usb_in, input,
-                                                   sizeof input, &received, 15);
+                                                    sizeof input, &received, 15);
+        if (read == LIBUSB_ERROR_NO_DEVICE) {
+            if (disconnected())
+                continue;
+            result = 1;
+            break;
+        }
         if (read != LIBUSB_SUCCESS && read != LIBUSB_ERROR_TIMEOUT && read != LIBUSB_ERROR_INTERRUPTED) {
             usb_ok(read, "Read TranzBridge 0x81");
             result = 1;
@@ -319,6 +371,11 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
                         std::fprintf(stderr, " %02X", unsigned(byte));
                     std::fputc('\n', stderr);
                 }
+            } else if (rc == LIBUSB_ERROR_NO_DEVICE) {
+                if (disconnected())
+                    continue;
+                result = 1;
+                break;
             } else if (rc == LIBUSB_ERROR_TIMEOUT || rc == LIBUSB_SUCCESS) {
                 std::fprintf(stderr, "USB feedback incomplete (%s; %d of %zu bytes); "
                              "retrying while the handheld is online.\n",

@@ -133,11 +133,12 @@ reports in the terminal.
 
 The bridge queues incoming MIDI feedback and handles USB writes outside
 the CoreMIDI callback. It accepts only the documented native LED and LCD
-feedback, coalesces LCD cells, and tracks link status. It releases held MIDI
-buttons on radio offline or shutdown and resends known feedback after an
-offline/online transition. USB hotplug, macOS sleep/wake recovery, and
-power-cycle state are separate milestones; restart the bridge if the receiver
-is unplugged. Use Ctrl-C to stop.
+feedback, coalesces LCD cells, and tracks link status. The CoreMIDI ports
+stay available while the receiver is absent; the bridge looks for exactly
+one receiver about once per second. It releases held MIDI buttons on
+receiver removal, radio offline, or shutdown and resends known feedback
+after the handheld returns. macOS sleep/wake still needs a hardware test.
+Use Ctrl-C to stop.
 
 The bridge startup test claimed the physical receiver, published both ports,
 and received handheld online/offline reports. Recorded REAPER traffic also
