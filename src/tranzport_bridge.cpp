@@ -1,4 +1,5 @@
 #include "tranzport_link_input.hpp"
+#include "tranzport_midi_identity.hpp"
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
 #include "tranzport_ump.hpp"
@@ -246,9 +247,13 @@ struct Midi {
                        "Create CoreMIDI client") &&
                midi_ok(MIDISourceCreateWithProtocol(client, from_surface, kMIDIProtocol_1_0, &source),
                        "Create TranzPort MIDI source") &&
+               midi_ok(tranzport::assign_port_id(source, tranzport::to_reaper_id),
+                       "Assign TranzPort MIDI source ID") &&
                midi_ok(MIDIDestinationCreateWithProtocol(client, to_surface, kMIDIProtocol_1_0, &dest,
-                          ^(const MIDIEventList *events, void *) { inbox->receive(*events); }),
-                       "Create TranzPort MIDI destination");
+                           ^(const MIDIEventList *events, void *) { inbox->receive(*events); }),
+                       "Create TranzPort MIDI destination") &&
+               midi_ok(tranzport::assign_port_id(dest, tranzport::from_reaper_id),
+                       "Assign TranzPort MIDI destination ID");
     }
 
     bool send(const tranzport::Event &event, std::uint32_t &held, bool reverse_jog, bool trace)

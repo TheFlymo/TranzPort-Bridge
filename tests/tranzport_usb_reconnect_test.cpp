@@ -18,6 +18,7 @@ libusb_device *empty[] = {nullptr};
 unsigned scans = 0, claims = 0, releases = 0, closes = 0, reads = 0;
 unsigned midi_sources = 0, midi_destinations = 0, disposed_ports = 0;
 bool context_exited = false;
+SInt32 endpoint_ids[4]{};
 std::vector<UInt32> midi;
 } // namespace mock
 
@@ -125,6 +126,27 @@ OSStatus MIDIClientCreate(CFStringRef, MIDINotifyProc, void *, MIDIClientRef *cl
 }
 OSStatus MIDIClientDispose(MIDIClientRef) { return 0; }
 OSStatus MIDIEndpointDispose(MIDIEndpointRef) { ++mock::disposed_ports; return 0; }
+OSStatus MIDIObjectFindByUniqueID(MIDIUniqueID id, MIDIObjectRef *object, MIDIObjectType *type)
+{
+    for (unsigned i = 2; i <= 3; ++i) {
+        if (mock::endpoint_ids[i] == id) {
+            *object = i;
+            *type = i == 2 ? kMIDIObjectType_Source : kMIDIObjectType_Destination;
+            return 0;
+        }
+    }
+    return kMIDIObjectNotFound;
+}
+OSStatus MIDIObjectSetIntegerProperty(MIDIObjectRef object, CFStringRef, SInt32 value)
+{
+    mock::endpoint_ids[object] = value;
+    return 0;
+}
+OSStatus MIDIObjectGetIntegerProperty(MIDIObjectRef object, CFStringRef, SInt32 *value)
+{
+    *value = mock::endpoint_ids[object];
+    return 0;
+}
 OSStatus MIDISourceCreateWithProtocol(MIDIClientRef, CFStringRef, MIDIProtocolID, MIDIEndpointRef *source)
 {
     ++mock::midi_sources;
@@ -157,6 +179,7 @@ int main()
     const bool pass = status == 0 && mock::scans == 4 && mock::claims == 2 &&
                       mock::releases == 2 && mock::closes == 2 && mock::context_exited &&
                       mock::midi_sources == 1 && mock::midi_destinations == 1 &&
+                      mock::endpoint_ids[2] == 0x54505A01 && mock::endpoint_ids[3] == 0x54505A02 &&
                       mock::disposed_ports == 2 && mock::midi == expected;
     if (!pass)
         std::fprintf(stderr, "Reconnect/shutdown mismatch: status=%d scans=%u claims=%u "
