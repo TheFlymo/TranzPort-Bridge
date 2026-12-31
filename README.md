@@ -24,3 +24,31 @@ both returned `0`; the diagnostic exited with status `0`.
 
 This verifies enumeration and interface access only. No endpoint data was
 read or written.
+
+## Capture interrupt input
+
+After building, start the read-only monitor:
+
+```sh
+./build/tranzbridge_usb_monitor
+```
+
+Once it reports it is ready, press and release one button at a time, leaving
+a pause between actions. For the jog wheel, try one detent clockwise, pause,
+then one detent counterclockwise. Each line shows elapsed milliseconds since
+capture started, the received byte count, and the raw bytes in hexadecimal.
+Press Ctrl-C to stop. To save the packet lines while watching them, run
+`./build/tranzbridge_usb_monitor | tee capture.txt`.
+
+The monitor reads only interrupt IN endpoint `0x81` and sends no TranzPort
+output commands. It does not decode or filter the reports.
+
+On the physical receiver, a smoke test captured six 8-byte reports, including:
+
+```text
++7.338 ms  len=8 00 FF 00 00 00 00 00 00
++1935.371 ms  len=8 00 01 00 00 00 00 00
+```
+
+These bytes have not been attributed to specific buttons or wheel movements.
+A separate run received no reports and exited cleanly on Ctrl-C.

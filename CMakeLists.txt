@@ -7,3 +7,7 @@ pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
 add_executable(tranzbridge_usb_diag src/tranzbridge_usb_diag.cpp)
 target_compile_features(tranzbridge_usb_diag PRIVATE cxx_std_17)
 target_link_libraries(tranzbridge_usb_diag PRIVATE PkgConfig::LIBUSB)
+
+add_executable(tranzbridge_usb_monitor src/tranzbridge_usb_monitor.cpp)
+target_compile_features(tranzbridge_usb_monitor PRIVATE cxx_std_17)
+target_link_libraries(tranzbridge_usb_monitor PRIVATE PkgConfig::LIBUSB)
