@@ -1,4 +1,5 @@
 #include "tranzport_link_input.hpp"
+#include "tranzport_log_gate.hpp"
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
 #include "tranzport_ump.hpp"
@@ -15,6 +16,17 @@ bool expect(bool condition, const char *label)
     if (!condition)
         std::fprintf(stderr, "Failed: %s\n", label);
     return condition;
+}
+
+bool log_gate_test()
+{
+    using namespace std::chrono_literals;
+    const auto epoch = std::chrono::steady_clock::time_point{};
+    LogGate gate;
+    return expect(gate.allow(epoch) && !gate.allow(epoch + 1ms) &&
+                   !gate.allow(epoch + 9999ms) && gate.allow(epoch + 10s) &&
+                   !gate.allow(epoch + 11s) && gate.allow(epoch + 20s),
+                   "diagnostic logs are rate limited across repeated failures");
 }
 
 bool input_test()
@@ -143,5 +155,5 @@ bool output_test()
 
 int main()
 {
-    return input_test() && link_test() && output_test() ? 0 : 1;
+    return input_test() && link_test() && output_test() && log_gate_test() ? 0 : 1;
 }
