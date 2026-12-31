@@ -1,3 +1,4 @@
+#include "tranzport_instance_lock.hpp"
 #include "tranzport_link_input.hpp"
 #include "tranzport_log_gate.hpp"
 #include "tranzport_midi_identity.hpp"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <csignal>
 #include <cstdio>
+#include <poll.h>
 #include <string_view>
 #include <thread>
 
@@ -30,6 +32,28 @@ constexpr int usb_interface = 0;
 volatile std::sig_atomic_t stopped = 0;
 
 void stop(int) { stopped = 1; }
+
+struct ManagedRun {
+    bool enabled;
+
+    void status(const char *key, const char *value) const
+    {
+        if (!enabled)
+            return;
+        std::printf("%s\t%s\n", key, value);
+        std::fflush(stdout);
+    }
+
+    bool stopping() const
+    {
+        if (stopped)
+            return true;
+        if (!enabled)
+            return false;
+        pollfd parent{STDIN_FILENO, POLLIN, 0};
+        return poll(&parent, 1, 0) > 0 && (parent.revents & (POLLHUP | POLLERR | POLLNVAL));
+    }
+};
 
 bool usb_ok(int result, const char *operation)
 {
@@ -310,13 +334,14 @@ struct Midi {
     }
 };
 
-int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
+int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, ManagedRun managed)
 {
     tranzport::LinkInput decoder;
     tranzport::UmpFeedback assembler;
     tranzport::Feedback feedback;
     std::uint32_t held = 0;
     bool online = false;
+    bool offline_reported = false;
     tranzport::UsbRetry output_retry;
     tranzport::LogGate usb_reopen_log, usb_connected_log, usb_waiting_log;
     tranzport::LogGate radio_online_log, radio_offline_log, write_warning;
@@ -328,6 +353,8 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     bool waiting = false;
     int result = 0;
 
+    managed.status("receiver", "waiting");
+    managed.status("handheld", "unavailable");
     if (!peer) {
         feedback.clear();
         std::fputs("Waiting for REAPER; MIDI ports are available.\n", stderr);
@@ -336,12 +363,15 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
     const auto disconnected = [&](const char *reason, bool removed = false) {
         const bool released = midi.send({tranzport::Kind::offline}, held, reverse, trace);
         online = false;
+        offline_reported = false;
         decoder.lost();
         feedback.invalidate();
         output_retry.reset();
         next_write = retry_after = Clock::now();
         next_scan = Clock::now() + 500ms;
         usb.detach();
+        managed.status("receiver", "waiting");
+        managed.status("handheld", "unavailable");
         if (removed) {
             usb_connected_log = {};
             radio_online_log = {};
@@ -351,7 +381,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         return released;
     };
 
-    while (!stopped) {
+    while (!managed.stopping()) {
         if (inbox.overflow.load()) {
             std::fputs("MIDI feedback queue overrun; stopping rather than using incomplete feedback.\n",
                        stderr);
@@ -389,6 +419,8 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         if (!usb.handle && Clock::now() >= next_scan) {
             next_scan = Clock::now() + 1s;
             if (usb.attach()) {
+                managed.status("receiver", "connected");
+                managed.status("handheld", "waiting");
                 if (trace || usb_connected_log.allow(Clock::now()))
                     std::fputs("TranzBridge connected; waiting for the handheld.\n", stderr);
                 waiting = false;
@@ -419,7 +451,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         const int read = libusb_interrupt_transfer(usb.handle, usb_in, input,
                                                     sizeof input, &received,
                                                     static_cast<unsigned>(wait.count()));
-        if (stopped)
+        if (managed.stopping())
             break;
         if (recoverable_transport_error(read)) {
             if (disconnected(libusb_error_name(read), read == LIBUSB_ERROR_NO_DEVICE))
@@ -437,15 +469,23 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
             const auto event = decoder.consume(input, sizeof input);
             if ((event.kind == tranzport::Kind::input || event.kind == tranzport::Kind::online) && !online) {
                 online = true;
+                offline_reported = false;
+                managed.status("handheld", "online");
                 if (trace || radio_online_log.allow(Clock::now()))
                     std::fputs("Handheld online.\n", stderr);
-            } else if (event.kind == tranzport::Kind::offline && online) {
-                online = false;
-                feedback.invalidate();
-                retry_after = Clock::now();
-                output_retry.reset();
-                if (trace || radio_offline_log.allow(Clock::now()))
-                    std::fputs("Handheld offline; pausing USB output.\n", stderr);
+            } else if (event.kind == tranzport::Kind::offline) {
+                if (!offline_reported) {
+                    managed.status("handheld", "offline");
+                    offline_reported = true;
+                }
+                if (online) {
+                    online = false;
+                    feedback.invalidate();
+                    retry_after = Clock::now();
+                    output_retry.reset();
+                    if (trace || radio_offline_log.allow(Clock::now()))
+                        std::fputs("Handheld offline; pausing USB output.\n", stderr);
+                }
             }
             if (peer && !midi.send(event, held, reverse, trace)) {
                 result = 1;
@@ -454,7 +494,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace)
         }
 
         const auto now = Clock::now();
-        if (!stopped && online && now >= next_write && now >= retry_after && feedback.next(output)) {
+        if (!managed.stopping() && online && now >= next_write && now >= retry_after && feedback.next(output)) {
             int written = 0;
             const int rc = libusb_interrupt_transfer(usb.handle, usb_out, output.data(),
                                                      output.size(), &written, 100);
@@ -512,12 +552,14 @@ int main(int argc, char **argv)
         std::fputs(usage, stderr);
         return 2;
     }
-    bool reverse = false, trace = false;
+    bool reverse = false, trace = false, managed = false;
     for (int i = 2; i < argc; ++i) {
         if (arg(i) == "--reverse-jog" && !reverse)
             reverse = true;
         else if (arg(i) == "--trace" && !trace)
             trace = true;
+        else if (arg(i) == "--managed" && !managed)
+            managed = true;
         else {
             std::fputs(usage, stderr);
             return 2;
@@ -525,6 +567,13 @@ int main(int argc, char **argv)
     }
     if (std::signal(SIGINT, stop) == SIG_ERR || std::signal(SIGTERM, stop) == SIG_ERR)
         return 1;
+    if (managed && std::signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+        return 1;
+#ifndef TRANZPORT_FAKE_BRIDGE
+    tranzport::InstanceLock instance;
+    if (!instance.acquire())
+        return 1;
+#endif
     Usb usb;
     static Inbox inbox; // Outlives CoreMIDI callbacks during shutdown.
     Midi midi;
@@ -533,5 +582,7 @@ int main(int argc, char **argv)
 
     std::fputs("Bridge ready. REAPER input: TranzPort to REAPER; output: REAPER to TranzPort.\n",
                stderr);
-    return bridge(usb, midi, inbox, reverse, trace);
+    ManagedRun communication{managed};
+    communication.status("bridge", "running");
+    return bridge(usb, midi, inbox, reverse, trace, communication);
 }

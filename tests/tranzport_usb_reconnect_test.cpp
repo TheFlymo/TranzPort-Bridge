@@ -1,6 +1,8 @@
 // Exercise the production loop without USB hardware or registered MIDI ports.
 #define main tranzport_bridge_main
+#define TRANZPORT_FAKE_BRIDGE
 #include "../src/tranzport_bridge.cpp"
+#undef TRANZPORT_FAKE_BRIDGE
 #undef main
 
 #include <Block.h>
