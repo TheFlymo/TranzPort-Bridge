@@ -7,7 +7,7 @@ room. TranzPort Bridge brings that workflow back: plug in the original
 TranzBridge USB receiver, wake the wireless handheld, and control REAPER
 without the original Frontier software.
 
-**[Download TranzPort Bridge for Apple Silicon](https://github.com/TheFlymo/TranzPort-Bridge/releases/download/v0.1.0-rc.2/TranzPort-Bridge-arm64.zip)** · [Release notes](https://github.com/TheFlymo/TranzPort-Bridge/releases/tag/v0.1.0-rc.2)
+**[Download TranzPort Bridge for Apple Silicon](https://github.com/TheFlymo/TranzPort-Bridge/releases/download/v0.1.0/TranzPort-Bridge-arm64.zip)** · [Release notes](https://github.com/TheFlymo/TranzPort-Bridge/releases/tag/v0.1.0)
 
 The download is an **ad hoc-signed test build**, not a notarized release.
 If macOS blocks the downloaded copy, [build it locally](#build-from-source)
