@@ -1,108 +1,103 @@
-# TranzPort USB diagnostic
+# TranzPort Bridge
 
-With the TranzBridge receiver connected, build and run the diagnostic with CMake,
-pkg-config, and libusb-1.0 installed:
+**Give your Frontier Design TranzPort a second life on a modern Mac.**
 
-```sh
-cmake -S . -B build
-cmake --build build
-./build/tranzbridge_usb_diag
-```
+The TranzPort made it possible to control a recording session from across the
+room. TranzPort Bridge brings that workflow back: plug in the original
+TranzBridge USB receiver, wake the wireless handheld, and control REAPER
+without the original Frontier software.
 
-The diagnostic matches USB ID `165b:8101`, prints its descriptors, and attempts
-to claim each interface in the active configuration. It immediately releases
-each successful claim. No administrator privileges or driver detachment are
-needed for the test below.
+**[Download TranzPort Bridge for Apple Silicon](https://github.com/TheFlymo/TranzPort-Bridge/releases/download/v0.1.0-rc.2/TranzPort-Bridge-arm64.zip)** · [Release notes](https://github.com/TheFlymo/TranzPort-Bridge/releases/tag/v0.1.0-rc.2)
 
-## Verified hardware result
+The download is an **ad hoc-signed test build**, not a notarized release.
+If macOS blocks the downloaded copy, [build it locally](#build-from-source)
+instead of changing your security settings. This repository is private;
+GitHub downloads require repository access.
 
-On Apple Silicon macOS with libusb 1.0.30, the physical receiver opened
-successfully. Configuration 1, interface 0 (alternate setting 0), reported two
-interrupt endpoints: `0x81` IN and `0x02` OUT, both with an 8-byte maximum
-packet size. `libusb_claim_interface(0)` and `libusb_release_interface(0)`
-both returned `0`; the diagnostic exited with status `0`.
+## What works
 
-This verifies enumeration and interface access only. No endpoint data was
-read or written.
+- **Control REAPER from the handheld:** use transport buttons, the jog wheel,
+  track selection, and supported Shift actions through REAPER’s native
+  Frontier TranzPort control surface.
+- **Get feedback on the TranzPort:** supported LEDs and the two-line LCD
+  reflect REAPER’s state. The bridge can reconnect after USB removal and
+  recover after REAPER restarts or the Mac or handheld sleeps.
+- **Run from the menu bar:** `TP` shows receiver and handheld status and offers
+  Start, Stop, Restart, and diagnostic logs. No Dock icon or Terminal window.
 
-## Capture interrupt input
+The bridge uses libusb and CoreMIDI in user space. **No legacy drivers, kernel
+extensions, administrator privileges to run, or changes to macOS security are
+required.** The app bundles libusb, so Homebrew is not needed on the target Mac.
 
-After building, start the read-only monitor:
+## Requirements and compatibility
 
-```sh
-./build/tranzbridge_usb_monitor
-```
+| Platform | Status |
+| --- | --- |
+| Apple Silicon, macOS Sequoia **15.7.1** | Tested with the original TranzPort and TranzBridge USB receiver, using REAPER’s native control surface. |
+| Other Apple Silicon macOS versions | The downloadable bundle requires macOS **15.0 or later**, but other versions have not been verified. A source build for macOS 13–14 may be possible with a compatible libusb build. |
+| Intel Macs | No Intel bundle is provided or tested. An x86-64 build may be feasible, but would require changes to the arm64-only packaging and separate validation. |
 
-Once it reports it is ready, press and release one button at a time, leaving
-a pause between actions. For the jog wheel, try one detent clockwise, pause,
-then one detent counterclockwise. Each line shows elapsed milliseconds since
-capture started, the received byte count, and the raw bytes in hexadecimal.
-Press Ctrl-C to stop. To save the packet lines while watching them, run
-`./build/tranzbridge_usb_monitor | tee capture.txt`.
+Other DAWs, Windows, and Linux are not supported by this app.
 
-The monitor reads only interrupt IN endpoint `0x81` and sends no TranzPort
-output commands. It does not decode or filter the reports.
+## Install and configure REAPER
 
-On the physical receiver, a smoke test captured six 8-byte reports, including:
+1. Unzip the download and copy **TranzPort Bridge.app** into **Applications**.
+   Quit any previous bridge or probe, then open the app. Look for **TP** in
+   the menu bar.
+2. Plug in the original **TranzBridge** receiver and wake the handheld. The
+   menu should show **Receiver: Connected** and **Handheld: Online**.
+3. In REAPER, open **Preferences → Control/OSC/web → Add**, then select
+   **Frontier Tranzport**.
+4. Set the surface’s ports as shown below, then click **OK** and **Apply**.
+   Use these ports for the control surface only; leave them disabled as
+   ordinary track MIDI devices in **MIDI Devices**.
 
-```text
-+7.338 ms  len=8 00 FF 00 00 00 00 00 00
-+1935.371 ms  len=8 00 01 00 00 00 00 00
-```
+| REAPER setting | Port |
+| --- | --- |
+| MIDI input | `TranzPort to REAPER` |
+| MIDI output | `REAPER to TranzPort` |
 
-These bytes have not been attributed to specific buttons or wheel movements.
-A separate run received no reports and exited cleanly on Ctrl-C.
+With REAPER focused, try **Play** and **Stop**. Toggle **Repeat** to check the
+Loop LED, or move the edit cursor to check the LCD. If the ports are missing,
+reopen REAPER’s Preferences while the bridge is running.
 
-See the [USB input mappings](docs/usb-input.md) for the button masks and the
-hardware validation results.
+## Build from source
 
-## Validate decoded input
-
-Build as above, then run the live decoder with all buttons initially released:
-
-```sh
-./build/tranzbridge_usb_monitor --decoded | tee decoded.txt
-```
-
-1. Press and release each button individually. Compare the printed `PRESS`
-   and `RELEASE` names with the physical labels and the
-   [mapping table](docs/usb-input.md). Check transport Record and Track Record
-   Arm separately. Record anything that emits no report; test the footswitch
-   only if one is attached.
-2. Hold Shift, press Play, and turn the jog wheel before releasing either
-   button. Look for `HELD Shift + Play` while both are down and a `JOG` delta
-   without an extra press. Release Play first, then Shift: `HELD` should go
-   back to `Shift`, then `(none)`.
-3. Turn the wheel one detent clockwise, pause, then one detent
-   counterclockwise. Record the sign for each physical direction; the monitor
-   prints the raw signed delta rather than assuming a direction.
-
-Press Ctrl-C to stop. To decode an existing raw capture without opening USB:
+On an Apple Silicon Mac, install Apple’s command-line tools, CMake,
+pkg-config, and libusb development files. Homebrew is one option for build
+dependencies: `brew install cmake pkgconf libusb`.
 
 ```sh
-./build/tranzbridge_usb_monitor --replay capture.txt
+bash tools/package-macos.sh
 ```
 
-The decoder displays status notifications separately from button edges,
-preserves timestamps, and shows unknown button bits in hex. Neither live mode
-sends TranzPort output commands. Complete the labeled hardware checks before
-moving on to USB output.
+This runs the automated tests and creates `build/package/TranzPort Bridge.app`.
+See [macOS packaging](docs/macos-app.md) for signing and notarization options.
 
-## Test LEDs and LCD
+## Known limitations
 
-The [USB output diagnostic](docs/usb-output.md) previews its packets by
-default. `--run` explicitly enables the documented LED sequence and writes
-the LCD test message. Stop the input monitor first and watch the handheld to
-verify the results.
+- After handheld sleep, the LCD may refresh only partially until you use a
+  display-related control on the handheld.
+- REAPER’s native mapping does not provide a dedicated Punch button action or
+  Punch LED feedback. Footswitch behavior has not been verified.
+- The selected-track meter glyph fix passes automated tests. Physical meter
+  rendering still needs confirmation using the [live meter diagnostic](docs/reaper-midi.md#live-selected-track-meter-diagnostic).
+- **Launch at Login** is available as an opt-in setting; a full logout/login
+  cycle has not yet been validated.
 
-## REAPER integration research
+## Documentation
 
-See the [native REAPER MIDI protocol notes](docs/reaper-midi.md) for the
-verified message formats, control coverage, and instructions for running the
-physical USB-to-CoreMIDI bridge.
+- [USB diagnostics and development tests](docs/usb-diagnostics.md)
+- [USB input mappings](docs/usb-input.md) and [LED/LCD output protocol](docs/usb-output.md)
+- [REAPER MIDI protocol and live meter diagnostic](docs/reaper-midi.md)
+- [Hardware reliability checklist](docs/reliability-acceptance.md) and [menu-bar app acceptance checklist](docs/macos-app.md#manual-acceptance-checklist)
 
-Use the [manual reliability acceptance checklist](docs/reliability-acceptance.md)
-for USB reconnection, sleep/wake, REAPER restart, idle CPU, and shutdown tests.
+## Acknowledgements
 
-For the Apple Silicon menu-bar app, see the
-[macOS packaging instructions and acceptance checklist](docs/macos-app.md).
+Thanks to **Frontier Design Group** for the original hardware and **Cockos**
+for publishing [REAPER’s native TranzPort implementation](https://github.com/justinfrankel/reaper-sdk/blob/007f08b5e19c4434da243db85dfd4563b695b80c/reaper-plugins/reaper_csurf/csurf_tranzport.cpp).
+The [Ardour implementation](https://github.com/Ardour/ardour/tree/3.5/libs/surfaces/tranzport),
+the [historical Linux driver](https://github.com/torvalds/linux/blob/ce49b6289fa3878b190f15192e54bb23dca552b6/drivers/staging/frontier/tranzport.c),
+and the [TranzPort-to-Ardour OSC project](https://codeberg.org/slash909uk/tranzport_osc_ardour)
+helped document the hardware protocol. USB communication is built on
+[libusb](https://libusb.info/).
