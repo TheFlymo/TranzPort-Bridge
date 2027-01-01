@@ -1,6 +1,7 @@
 #include "tranzport_instance_lock.hpp"
 #include "tranzport_link_input.hpp"
 #include "tranzport_log_gate.hpp"
+#include "tranzport_meter_trace.hpp"
 #include "tranzport_midi_identity.hpp"
 #include "tranzport_midi_input.hpp"
 #include "tranzport_midi_output.hpp"
@@ -334,11 +335,13 @@ struct Midi {
     }
 };
 
-int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, ManagedRun managed)
+int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, bool trace_meter,
+           ManagedRun managed)
 {
     tranzport::LinkInput decoder;
     tranzport::UmpFeedback assembler;
     tranzport::Feedback feedback;
+    tranzport::MeterTrace meter(feedback, trace_meter);
     std::uint32_t held = 0;
     bool online = false;
     bool offline_reported = false;
@@ -366,6 +369,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
         offline_reported = false;
         decoder.lost();
         feedback.invalidate();
+        meter.reset_usb();
         output_retry.reset();
         next_write = retry_after = Clock::now();
         next_scan = Clock::now() + 500ms;
@@ -400,6 +404,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
                     }
                     assembler = {};
                     feedback.clear();
+                    meter.reset_midi();
                     if (!current) {
                         // Discard already queued traffic from the closing peer.
                         for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i) {}
@@ -414,7 +419,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
         }
         if (peer)
             for (unsigned i = 0; i < 1024 && inbox.pop(message); ++i)
-                assembler.consume(message, feedback);
+                assembler.consume(message, meter);
 
         if (!usb.handle && Clock::now() >= next_scan) {
             next_scan = Clock::now() + 1s;
@@ -481,6 +486,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
                 if (online) {
                     online = false;
                     feedback.invalidate();
+                    meter.reset_usb();
                     retry_after = Clock::now();
                     output_retry.reset();
                     if (trace || radio_offline_log.allow(Clock::now()))
@@ -501,6 +507,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
             next_write = Clock::now() + 20ms;
             if (rc == LIBUSB_SUCCESS && written == static_cast<int>(output.size())) {
                 feedback.sent(output);
+                meter.usb_sent(output);
                 output_retry.reset();
                 if (trace) {
                     std::fputs("MIDI feedback -> USB", stderr);
@@ -541,7 +548,7 @@ int bridge(Usb &usb, Midi &midi, Inbox &inbox, bool reverse, bool trace, Managed
 
 int main(int argc, char **argv)
 {
-    constexpr auto usage = "Usage: tranzport_bridge --run [--reverse-jog] [--trace]\n"
+    constexpr auto usage = "Usage: tranzport_bridge --run [--reverse-jog] [--trace] [--trace-meter]\n"
                            "Bridges the physical TranzBridge and the native REAPER surface.\n";
     const auto arg = [&](int i) { return std::string_view(argv[i]); };
     if (argc == 2 && arg(1) == "--help") {
@@ -552,12 +559,14 @@ int main(int argc, char **argv)
         std::fputs(usage, stderr);
         return 2;
     }
-    bool reverse = false, trace = false, managed = false;
+    bool reverse = false, trace = false, trace_meter = false, managed = false;
     for (int i = 2; i < argc; ++i) {
         if (arg(i) == "--reverse-jog" && !reverse)
             reverse = true;
         else if (arg(i) == "--trace" && !trace)
             trace = true;
+        else if (arg(i) == "--trace-meter" && !trace_meter)
+            trace_meter = true;
         else if (arg(i) == "--managed" && !managed)
             managed = true;
         else {
@@ -584,5 +593,5 @@ int main(int argc, char **argv)
                stderr);
     ManagedRun communication{managed};
     communication.status("bridge", "running");
-    return bridge(usb, midi, inbox, reverse, trace, communication);
+    return bridge(usb, midi, inbox, reverse, trace, trace_meter, communication);
 }

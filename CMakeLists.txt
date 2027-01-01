@@ -54,6 +54,11 @@ if(BUILD_TESTING)
     target_include_directories(tranzport_midi_bridge_test PRIVATE src)
     add_test(NAME tranzport_midi_bridge COMMAND tranzport_midi_bridge_test)
 
+    add_executable(tranzport_lcd_meter_test tests/tranzport_lcd_meter_test.cpp)
+    target_compile_features(tranzport_lcd_meter_test PRIVATE cxx_std_17)
+    target_include_directories(tranzport_lcd_meter_test PRIVATE src)
+    add_test(NAME tranzport_lcd_meter COMMAND tranzport_lcd_meter_test)
+
     if(APPLE)
         add_executable(tranzport_supervisor_fixture tests/tranzport_supervisor_fixture.cpp)
         target_compile_features(tranzport_supervisor_fixture PRIVATE cxx_std_17)

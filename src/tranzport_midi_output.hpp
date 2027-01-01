@@ -31,32 +31,35 @@ public:
         }
     }
 
-    void lcd(const unsigned char *payload, std::size_t size)
+    bool lcd(const unsigned char *payload, std::size_t size)
     {
         constexpr unsigned char header[] = {0, 1, 0x40, 0x10, 0};
         constexpr std::size_t text_start = sizeof header + 1;
         if (size <= text_start)
-            return;
+            return false;
         for (std::size_t i = 0; i < sizeof header; ++i)
             if (payload[i] != header[i])
-                return;
+                return false;
 
         const std::size_t start = payload[sizeof header];
         const std::size_t length = size - text_start;
         if (start >= screen_.size() || length > screen_.size() - start)
-            return;
+            return false;
         for (std::size_t i = 0; i < length; ++i)
             if (payload[text_start + i] >= 0x80)
-                return;
+                return false;
 
         for (std::size_t i = 0; i < length; ++i) {
             const auto byte = payload[text_start + i];
-            screen_[start + i] = byte >= 0x20 && byte <= 0x7e ? byte : ' ';
+            // Native TranzPort meters use custom glyphs 0x00–0x07.
+            // Zero is a display byte, not a string terminator.
+            screen_[start + i] = byte <= 0x07 || (byte >= 0x20 && byte <= 0x7e) ? byte : ' ';
         }
         for (std::size_t cell = start / 4; cell <= (start + length - 1) / 4; ++cell) {
             cells_[cell].want({0, 1, static_cast<unsigned char>(cell), screen_[4 * cell],
                                screen_[4 * cell + 1], screen_[4 * cell + 2], screen_[4 * cell + 3], 0});
         }
+        return true;
     }
 
     void invalidate()

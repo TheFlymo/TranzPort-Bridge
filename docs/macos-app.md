@@ -91,3 +91,6 @@ control may be needed to complete the LCD refresh.
 Visual menu behavior, the full packaged REAPER workflow, launch at login
 through a real logout/login cycle, and a notarized copy on a Mac without
 Homebrew remain manual acceptance checks.
+
+To check selected-track metering with an audio item playing in REAPER, use
+the [live meter diagnostic](reaper-midi.md#live-selected-track-meter-diagnostic).

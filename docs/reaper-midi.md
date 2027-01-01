@@ -66,6 +66,11 @@ boundaries. Maintain a 40-character shadow buffer, bounds-check the span,
 and emit only the affected four-character [USB cells][usb]. Allowlist the
 known feedback messages; never forward arbitrary SysEx to USB.
 
+The LCD character data includes native meter glyphs `00`–`07`, not just
+printable ASCII. These bytes, including a zero inside a span, are forwarded
+unchanged as character data. Other nonprinting 7-bit bytes are still rendered
+as spaces.
+
 ## Verified CoreMIDI behavior
 
 A local loopback test on Apple Silicon macOS exercised virtual endpoints
@@ -132,6 +137,38 @@ is needed. Wake the handheld and keep REAPER focused for the first test.
 
 Add `--trace` to see translated MIDI messages and successful USB output
 reports in the terminal.
+
+### Live selected-track meter diagnostic
+
+1. Stop the bridge from the menu-bar app (or quit the app) and stop any
+   diagnostic already using the receiver.
+2. Run the updated helper in Terminal. For a bundle copied to Applications:
+
+   ```sh
+   "/Applications/TranzPort Bridge.app/Contents/MacOS/tranzport_bridge" --run --trace-meter
+   ```
+
+   From the project, use `./build/tranzport_bridge --run --trace-meter` after
+   rebuilding, or run the helper at the corresponding path inside the test
+   bundle. The diagnostic publishes the same MIDI port names and IDs.
+3. In REAPER, select a track with a playing audio item. Verify that the
+   track's meter in REAPER shows a signal and that the TranzPort LCD shows
+   the expected track name. If necessary, use the TranzPort track buttons
+   to select that track.
+4. Look for `MIDI meter [20–25]` and `USB meter [20–25]` lines. Each shows the
+   latest six character positions in hex: `00`–`07` are bar glyphs, `20` is a
+   blank and `--` is a position not yet observed. The USB lines are printed
+   only after a successful write and may trail or skip MIDI lines because
+   display cells are sent separately and repeated updates are coalesced.
+5. Watch the physical LCD for moving bars while the other display text
+   remains readable. Press Ctrl-C, then start the menu-bar bridge again.
+
+If only spaces arrive in `MIDI` lines, confirm REAPER's selected-track
+signal and the surface's MIDI output assignment. If glyphs appear in `MIDI`
+but not in `USB`, check the handheld's link and USB write errors. If both
+sides show glyph bytes but no bars are visible, record the LCD behavior and
+the diagnostic lines; the logged USB success alone does not confirm the
+handheld rendered them.
 
 The bridge queues incoming MIDI feedback and handles USB writes outside
 the CoreMIDI callback. It accepts only the documented native LED and LCD
