@@ -1,0 +1,29 @@
+# Workstation configuration and notes
+/AGENTS.md
+/Findings.md
+/opencode.json
+/opencode.jsonc
+.env
+.env.*
+!.env.example
+
+# Hardware captures and diagnostics
+/capture*.txt
+/decoded*.txt
+/docs/capture*.txt
+*.log
+
+# Build and distribution artifacts, and private Git backups
+/build/
+/build-*/
+/build_*/
+/dist/
+/local-backups/
+/.tranzbridge-*/
+*.app/
+*.dSYM/
+
+# Finder metadata and editor scratch files
+.DS_Store
+._*
+*.swp

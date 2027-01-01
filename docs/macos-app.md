@@ -57,6 +57,9 @@ result. A distribution build also needs to satisfy the bundled libusb
 license terms, including providing the corresponding libusb source as
 required. Do not bypass Gatekeeper for the local build.
 
+Use the [privacy checklist](privacy-release.md) to prepare a downloadable
+ZIP without workstation ownership or Finder metadata.
+
 ## Manual acceptance checklist
 
 Record the app build, Mac model, macOS and REAPER versions, and whether
